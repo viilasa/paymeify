@@ -26,7 +26,7 @@ export type NotifyInput = {
     Partial<Pick<Milestone, "payment_status">>;
   invoice?: Pick<Invoice, "number" | "line_title" | "amount" | "currency" | "due_date" | "status">;
   /** All milestones, for the project overview in the "project created" email. */
-  milestones?: Pick<Milestone, "title" | "description" | "amount" | "due_date" | "position">[];
+  milestones?: Pick<Milestone, "title" | "amount" | "due_date" | "position">[];
   /** Paid invoice / receipt email after payment is confirmed. */
   receipt?: boolean;
   skipEmail?: boolean;
@@ -175,10 +175,6 @@ function projectCreatedHtml(input: NotifyInput, from: string, link: string): str
   <td style="${cell}color:#5f5f5f;width:28px;">${formatPosition(m.position)}</td>
   <td style="${cell}">
     <span style="color:#f5f5f5;font-weight:600;">${escapeHtml(m.title)}</span>${
-      m.description?.trim()
-        ? `<br/><span style="font-size:13px;color:#8a8a8a;white-space:pre-line;">${escapeHtml(m.description.trim())}</span>`
-        : ""
-    }${
       m.due_date
         ? `<br/><span style="font-size:12px;color:#5f5f5f;">Due ${escapeHtml(formatDate(m.due_date))}</span>`
         : ""
