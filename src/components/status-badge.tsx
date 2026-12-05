@@ -14,7 +14,7 @@ function Dot({ className }: { className: string }) {
 
 const projectStatusMeta: Record<ProjectStatus, { label: string; dot: string; text: string }> = {
   draft: { label: "Draft", dot: "bg-subtle-foreground", text: "text-subtle-foreground" },
-  active: { label: "Active", dot: "bg-foreground", text: "text-muted-foreground" },
+  active: { label: "Active", dot: "bg-success", text: "text-muted-foreground" },
   completed: { label: "Completed", dot: "bg-success", text: "text-success" },
   archived: { label: "Archived", dot: "bg-[#3a3a3a]", text: "text-subtle-foreground" },
 };
