@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { MAX_CLIENT_EMAILS, joinClientEmails, parseClientEmails } from "@/lib/emails";
 import { SUPPORTED_CURRENCIES } from "@/lib/format";
 import { normalizePhone } from "@/lib/phone";
 import { isValidUpiId } from "@/lib/upi";
@@ -106,14 +107,22 @@ export const milestoneInputSchema = z.object({
 export const projectSchema = z.object({
   name: trimmed(120).min(1, "Project name is required"),
   client_name: trimmed(120).min(1, "Client name is required"),
+  // One or more addresses, stored comma-separated.
   client_email: z
     .string()
     .trim()
-    .max(160)
-    .refine((value) => value === "" || z.string().email().safeParse(value).success, {
-      message: "Enter a valid email",
+    .max(2000)
+    .transform((value) => parseClientEmails(value))
+    .refine((emails) => emails.length <= MAX_CLIENT_EMAILS, {
+      message: `Add at most ${MAX_CLIENT_EMAILS} client emails`,
     })
-    .transform((value) => (value === "" ? null : value))
+    .superRefine((emails, ctx) => {
+      const bad = emails.find(
+        (email) => email.length > 160 || !z.string().email().safeParse(email).success,
+      );
+      if (bad) ctx.addIssue({ code: "custom", message: `“${bad}” is not a valid email` });
+    })
+    .transform((emails) => (emails.length ? joinClientEmails(emails) : null))
     .nullable(),
   client_phone: z
     .string()

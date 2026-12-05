@@ -253,17 +253,16 @@ export async function createProjectAction(
       throw new AppError("Could not create the project. Try again.");
     }
 
-    const { error: milestoneError } = await supabase.from("milestones").insert(
-      milestoneInput.map((milestone, index) => ({
-        project_id: project.id,
-        title: milestone.title,
-        description: milestone.description,
-        amount: milestone.amount,
-        due_date: milestone.due_date,
-        position: index + 1,
-        status: index === 0 ? ("in_progress" as const) : ("pending" as const),
-      })),
-    );
+    const milestoneRows = milestoneInput.map((milestone, index) => ({
+      project_id: project.id,
+      title: milestone.title,
+      description: milestone.description,
+      amount: milestone.amount,
+      due_date: milestone.due_date,
+      position: index + 1,
+      status: index === 0 ? ("in_progress" as const) : ("pending" as const),
+    }));
+    const { error: milestoneError } = await supabase.from("milestones").insert(milestoneRows);
 
     if (milestoneError) {
       await supabase.from("projects").delete().eq("id", project.id);
@@ -275,6 +274,7 @@ export async function createProjectAction(
       project,
       profile,
       kind: "project_created",
+      milestones: milestoneRows,
     });
 
     revalidateProject(project.id, project.public_token);

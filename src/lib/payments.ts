@@ -1,4 +1,5 @@
 import { AppError } from "@/lib/action-result";
+import { primaryClientEmail } from "@/lib/emails";
 import { appUrl } from "@/lib/env";
 import { markInvoicePaidForMilestone, reopenInvoiceForMilestone } from "@/lib/invoices";
 import {
@@ -95,7 +96,7 @@ export async function ensureMilestonePaymentLink(
     projectId: project.id,
     milestoneId: milestone.id,
     customerName: project.client_name,
-    customerEmail: project.client_email,
+    customerEmail: primaryClientEmail(project.client_email),
     callbackUrl: `${appUrl()}/p/${project.public_token}?paid=${milestone.position}`,
     cancelUrl: `${appUrl()}/p/${project.public_token}`,
   });

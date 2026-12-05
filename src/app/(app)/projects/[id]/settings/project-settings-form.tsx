@@ -14,6 +14,7 @@ import { CurrencySelect } from "@/components/projects/currency-select";
 import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { EmailListInput } from "@/components/ui/email-list-input";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
 import { PhoneInput } from "@/components/ui/phone-input";
@@ -81,17 +82,12 @@ export function ProjectSettingsForm({
           </Field>
 
           <Field
-            label="Client email"
+            label="Client emails"
             htmlFor="client_email"
-            hint="Used to email the project link and payment reminders."
+            hint="Everyone listed gets invoices and payment reminders."
             error={state.fieldErrors?.client_email}
           >
-            <Input
-              id="client_email"
-              name="client_email"
-              type="email"
-              defaultValue={project.client_email ?? ""}
-            />
+            <EmailListInput defaultValue={project.client_email} />
           </Field>
 
           <Field

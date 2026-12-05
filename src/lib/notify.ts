@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { appUrl, cronSecret, msg91Config, msg91MissingReason, resendApiKey, resendFrom } from "@/lib/env";
-import { formatMoney } from "@/lib/format";
+import { parseClientEmails } from "@/lib/emails";
+import { formatDate, formatMoney, formatPosition } from "@/lib/format";
 import { invoicePublicUrl } from "@/lib/invoices";
 import { projectPortalUrl } from "@/lib/payments";
 import { normalizePhone } from "@/lib/phone";
@@ -24,6 +25,8 @@ export type NotifyInput = {
   milestone?: Pick<Milestone, "id" | "title" | "amount" | "position"> &
     Partial<Pick<Milestone, "payment_status">>;
   invoice?: Pick<Invoice, "number" | "line_title" | "amount" | "currency" | "due_date" | "status">;
+  /** All milestones, for the project overview in the "project created" email. */
+  milestones?: Pick<Milestone, "title" | "description" | "amount" | "due_date" | "position">[];
   /** Paid invoice / receipt email after payment is confirmed. */
   receipt?: boolean;
   skipEmail?: boolean;
@@ -72,10 +75,7 @@ function copy(
     return {
       subject: `${from} shared “${input.project.name}” with you`,
       preview: `Open your project link to see milestones and pay as work is delivered.`,
-      htmlBody: `<p>${escapeHtml(from)} created a project for you on Paymeify.</p>
-<p><strong>${escapeHtml(input.project.name)}</strong></p>
-<p>Open this link to track progress and pay each milestone as it is delivered. You do not need an account.</p>
-<p><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>`,
+      htmlBody: projectCreatedHtml(input, from, link),
       sms: `${from} shared “${input.project.name}”. View and pay: ${link}`,
       vars: vars("Open your project link to track and pay."),
     };
@@ -146,6 +146,92 @@ ${amount ? `<p>Amount due: <strong>${escapeHtml(amount)}</strong></p>` : ""}
   };
 }
 
+const BUTTON_STYLE =
+  "display:inline-block;margin:8px 0;padding:10px 16px;background:#f5f5f5;color:#090909;border-radius:8px;text-decoration:none;font-weight:600;";
+
+/** Project overview for the "project created" email: description, dates, milestones. */
+function projectCreatedHtml(input: NotifyInput, from: string, link: string): string {
+  const { project } = input;
+  const milestones = [...(input.milestones ?? [])].sort((a, b) => a.position - b.position);
+  const total = milestones.reduce((sum, m) => sum + Number(m.amount), 0);
+  const cell = "padding:10px 8px;border-top:1px solid #222;vertical-align:top;";
+
+  const description = project.description?.trim()
+    ? `<p style="margin:0 0 16px;white-space:pre-line;">${escapeHtml(project.description.trim())}</p>`
+    : "";
+
+  const dates =
+    project.start_date || project.due_date
+      ? `<p style="margin:0 0 16px;font-size:13px;color:#8a8a8a;">${
+          project.start_date ? `Starts ${escapeHtml(formatDate(project.start_date))}` : ""
+        }${project.start_date && project.due_date ? " · " : ""}${
+          project.due_date ? `Due ${escapeHtml(formatDate(project.due_date))}` : ""
+        }</p>`
+      : "";
+
+  const rows = milestones
+    .map(
+      (m) => `<tr>
+  <td style="${cell}color:#5f5f5f;width:28px;">${formatPosition(m.position)}</td>
+  <td style="${cell}">
+    <span style="color:#f5f5f5;font-weight:600;">${escapeHtml(m.title)}</span>${
+      m.description?.trim()
+        ? `<br/><span style="font-size:13px;color:#8a8a8a;white-space:pre-line;">${escapeHtml(m.description.trim())}</span>`
+        : ""
+    }${
+      m.due_date
+        ? `<br/><span style="font-size:12px;color:#5f5f5f;">Due ${escapeHtml(formatDate(m.due_date))}</span>`
+        : ""
+    }
+  </td>
+  <td style="${cell}text-align:right;white-space:nowrap;color:#f5f5f5;">${
+    Number(m.amount) > 0 ? escapeHtml(formatMoney(Number(m.amount), project.currency)) : "—"
+  }</td>
+</tr>`,
+    )
+    .join("");
+
+  const table = milestones.length
+    ? `<p style="margin:24px 0 4px;font-size:13px;font-weight:600;color:#f5f5f5;">Milestones</p>
+<p style="margin:0 0 8px;font-size:13px;color:#8a8a8a;">You pay these one at a time, in order, as each is delivered.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-size:14px;">
+${rows}
+<tr>
+  <td style="${cell}"></td>
+  <td style="${cell}font-weight:600;color:#f5f5f5;">Total</td>
+  <td style="${cell}text-align:right;white-space:nowrap;font-weight:600;color:#f5f5f5;">${escapeHtml(formatMoney(total, project.currency))}</td>
+</tr>
+</table>`
+    : "";
+
+  return `<p>${escapeHtml(from)} created a project for you on Paymeify.</p>
+<p style="margin:16px 0 8px;font-size:16px;color:#f5f5f5;"><strong>${escapeHtml(project.name)}</strong></p>
+${description}${dates}${table}
+<p style="margin-top:24px;">Open your project link to track progress and pay each milestone as it is delivered. You do not need an account.</p>
+<p><a href="${escapeHtml(link)}" style="${BUTTON_STYLE}">Open project</a></p>
+<p style="font-size:12px;color:#5f5f5f;word-break:break-all;">${escapeHtml(link)}</p>`;
+}
+
+function projectCreatedText(input: NotifyInput, link: string): string {
+  const { project } = input;
+  const from = senderName(input.profile);
+  const milestones = [...(input.milestones ?? [])].sort((a, b) => a.position - b.position);
+  const lines = [`${from} created a project for you on Paymeify: ${project.name}`, ""];
+  if (project.description?.trim()) lines.push(project.description.trim(), "");
+  if (milestones.length) {
+    lines.push("Milestones (paid one at a time, in order):");
+    for (const m of milestones) {
+      const amount = Number(m.amount) > 0 ? formatMoney(Number(m.amount), project.currency) : "—";
+      const due = m.due_date ? ` (due ${formatDate(m.due_date)})` : "";
+      lines.push(`${formatPosition(m.position)}. ${m.title}: ${amount}${due}`);
+    }
+    const total = milestones.reduce((sum, m) => sum + Number(m.amount), 0);
+    lines.push(`Total: ${formatMoney(total, project.currency)}`, "");
+  }
+  lines.push("Track progress and pay here (no account needed):", link);
+  return lines.join("\n");
+}
+
 function escapeHtml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
@@ -167,7 +253,7 @@ function wrapHtml(subject: string, inner: string): string {
 }
 
 async function sendEmail(
-  to: string,
+  to: string | string[],
   subject: string,
   html: string,
   text: string,
@@ -183,7 +269,7 @@ async function sendEmail(
     },
     body: JSON.stringify({
       from: resendFrom(),
-      to: [to],
+      to: Array.isArray(to) ? to : [to],
       subject,
       html,
       text,
@@ -326,7 +412,8 @@ export async function notifyClient(
   input: NotifyInput,
 ): Promise<{ email: boolean; sms: boolean; error?: string }> {
   const result: { email: boolean; sms: boolean; error?: string } = { email: false, sms: false };
-  const email = input.skipEmail ? null : input.project.client_email?.trim() || null;
+  const emails = input.skipEmail ? [] : parseClientEmails(input.project.client_email);
+  const email = emails.length ? emails.join(", ") : null;
   // Invoices are email-only.
   const phone =
     input.kind === "invoice_sent" || input.skipSms
@@ -340,11 +427,14 @@ export async function notifyClient(
     input.kind === "invoice_sent" && input.invoice
       ? invoicePublicUrl(input.project, input.invoice.number)
       : projectPortalUrl(input.project);
-  const text = `${message.preview}\n\n${primaryLink}`;
+  const text =
+    input.kind === "project_created"
+      ? projectCreatedText(input, primaryLink)
+      : `${message.preview}\n\n${primaryLink}`;
 
   if (email) {
     try {
-      const mailed = await sendEmail(email, message.subject, html, text);
+      const mailed = await sendEmail(emails, message.subject, html, text);
       result.email = mailed.ok;
       if (mailed.ok) await logSend(input.db, input, "email", email);
       else if (mailed.error) result.error = mailed.error;
